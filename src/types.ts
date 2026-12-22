@@ -1,6 +1,6 @@
-export type UserRole = 'coach' | 'parent';
+export type UserRole = 'coach' | 'assistant_coach' | 'parent';
 
-export type Discipline = 'كيك بوكسينج' | 'كونغ فو' | 'MMA';
+export type Discipline = 'كيك بوكسينج' | 'كونغ فو' | 'ملاكمة' | 'MMA';
 
 export type AttendanceStatus = 'present' | 'checked_out' | 'absent';
 
@@ -24,6 +24,11 @@ export interface UserProfile {
   fullName: string;
   phone: string;
   email: string;
+  loginUsername?: string;
+  loginPasswordNote?: string;
+  specialty?: string;
+  cardCode?: string;
+  photoUrl?: string;
   createdAtIso?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -42,6 +47,8 @@ export interface Athlete {
   groupSchedule: string;
   monthlyFee: number;
   medicalNotes: string;
+  subscriptionDate?: string;
+  photoUrl?: string;
   active: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -62,6 +69,8 @@ export interface AttendanceRecord {
   updatedAt?: unknown;
 }
 
+export type SubscriptionPlanType = 'full' | 'half';
+
 export interface PaymentRecord {
   id: string;
   athleteId: string;
@@ -70,6 +79,7 @@ export interface PaymentRecord {
   month: string;
   amount: number;
   method: PaymentMethod;
+  planType?: SubscriptionPlanType;
   paidAt: string;
   recordedBy: string;
   notes: string;
@@ -130,10 +140,13 @@ export interface RegistrationRequest {
 export interface MonthlyAthleteSummary {
   athleteId: string;
   athleteName: string;
+  age: number;
   parentName: string;
   parentPhone: string;
   discipline: Discipline;
   monthlyFee: number;
+  effectiveFee?: number;
+  planStatus?: 'full' | 'half' | 'partial' | 'unpaid';
   presentDays: number;
   absentDays: number;
   totalSessions: number;
@@ -198,4 +211,45 @@ export interface CatalogPhotoItem {
   updatedAt?: unknown;
 }
 
+export type LinkVisitVisitorType = 'anonymous' | 'parent' | 'invite_link';
 
+export type LinkVisitDeviceType = 'mobile' | 'tablet' | 'desktop';
+
+export interface LinkVisit {
+  id: string;
+  date: string;
+  visitorType: LinkVisitVisitorType;
+  visitorUid: string;
+  visitorName: string;
+  invitedUsername: string;
+  deviceType: LinkVisitDeviceType;
+  deviceLabel: string;
+  pagePath: string;
+  referrerHost: string;
+  refTag?: string;
+  browserName?: string;
+  osLabel?: string;
+  deviceModel?: string;
+  screenSize?: string;
+  browserLang?: string;
+  timezone?: string;
+  connectionType?: string;
+  visitorCity?: string;
+  visitorCountry?: string;
+  visitorIsp?: string;
+  visitorIp?: string;
+  visitorToken?: string;
+  visitNumber?: number;
+  rememberedIdentity?: string;
+  createdAtIso?: string;
+  createdAt?: unknown;
+}
+
+export interface RevokedAccount {
+  uid: string;
+  email: string;
+  fullName: string;
+  reason: string;
+  revokedAtIso?: string;
+  revokedAt?: unknown;
+}

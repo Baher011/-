@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { Home, LogIn, LogOut, Shield, UserCheck, UserPlus } from 'lucide-react';
+import { Home, LogIn, LogOut, Shield, ShieldAlert, UserCheck, UserPlus, X } from 'lucide-react';
+import { AssistantCoachPortal } from './components/AssistantCoachPortal';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
 import { CoachDashboard } from './components/CoachDashboard';
 import { KickboxingIntroSplash } from './components/KickboxingIntroSplash';
@@ -13,12 +14,15 @@ import { auth } from './lib/firebase';
 import {
   ensureCoachProfile,
   fetchUserProfile,
+  isAccountRevoked,
   isCoachUser,
+  recordAcademyLinkVisit,
   signOutAccount,
+  subscribeOwnRevokedStatus,
 } from './lib/firestoreApi';
 import type { UserProfile } from './types';
 
-type AppView = 'home' | 'parent' | 'coach';
+type AppView = 'home' | 'parent' | 'coach' | 'assistant_coach';
 
 export default function App() {
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
@@ -28,6 +32,32 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('register_parent');
   const [prefillUsername, setPrefillUsername] = useState('');
+  const [revokedNotice, setRevokedNotice] = useState('');
+  const initialVisitMetaRef = useRef<{
+    pagePath: string;
+    invitedUsername: string;
+    refTag: string;
+  }>({
+    pagePath:
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`.slice(0, 160) || '/'
+        : '/',
+    invitedUsername:
+      typeof window !== 'undefined'
+        ? (new URLSearchParams(window.location.search).get('u') || '').trim().slice(0, 160)
+        : '',
+    refTag:
+      typeof window !== 'undefined'
+        ? (
+            new URLSearchParams(window.location.search).get('ref') ||
+            new URLSearchParams(window.location.search).get('utm_source') ||
+            new URLSearchParams(window.location.search).get('from') ||
+            ''
+          )
+            .trim()
+            .slice(0, 100)
+        : '',
+  });
   const [showIntroSplash, setShowIntroSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -51,6 +81,12 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const loginMode = params.get('login');
     const userParam = (params.get('u') || '').trim();
+    const refParam = (
+      params.get('ref') ||
+      params.get('utm_source') ||
+      params.get('from') ||
+      ''
+    ).trim();
     if (userParam) {
       setPrefillUsername(userParam);
     }
@@ -58,13 +94,15 @@ export default function App() {
       setAuthModalTab('login_parent');
       setAuthModalOpen(true);
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (refParam) {
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setFbUser(nextUser);
       if (!nextUser) {
+        setFbUser(null);
         setProfile(null);
         setAuthReady(true);
         return;
@@ -72,14 +110,34 @@ export default function App() {
 
       try {
         if (isCoachUser(nextUser)) {
+          setFbUser(nextUser);
           const coachProf = await ensureCoachProfile(nextUser);
           setProfile(coachProf);
+          setRevokedNotice('');
           setView('coach');
           setAuthModalOpen(false);
         } else {
-          const parentProf = await fetchUserProfile(nextUser.uid);
-          setProfile(parentProf);
-          setView('parent');
+          const revoked = await isAccountRevoked(nextUser.uid);
+          if (revoked) {
+            await signOutAccount();
+            setFbUser(null);
+            setProfile(null);
+            setView('home');
+            setAuthModalOpen(false);
+            setRevokedNotice(
+              'تم حذف أو إيقاف هذا الحساب من قِبل إدارة الأكاديمية. للاستفسار تواصل مع كابتن باهر مراد.'
+            );
+            return;
+          }
+          setFbUser(nextUser);
+          const userProf = await fetchUserProfile(nextUser.uid);
+          setProfile(userProf);
+          setRevokedNotice('');
+          if (userProf?.role === 'assistant_coach') {
+            setView('assistant_coach');
+          } else {
+            setView('parent');
+          }
           setAuthModalOpen(false);
         }
       } catch (err) {
@@ -93,12 +151,62 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (profile) {
+    if (!fbUser || isCoachUser(fbUser)) return;
+    const unsub = subscribeOwnRevokedStatus(fbUser.uid, async () => {
+      await signOutAccount();
+      setFbUser(null);
+      setProfile(null);
+      setView('home');
+      setAuthModalOpen(false);
+      setRevokedNotice(
+        'تم حذف أو إيقاف هذا الحساب من قِبل إدارة الأكاديمية. للاستفسار تواصل مع كابتن باهر مراد.'
+      );
+    });
+    return () => unsub();
+  }, [fbUser]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (isCoachUser(fbUser)) return;
+    if (profile?.role === 'assistant_coach') return;
+
+    const isParentSession = Boolean(fbUser);
+    const sessionKey = isParentSession && fbUser
+      ? `alboob_visit_logged_parent_${fbUser.uid}`
+      : 'alboob_visit_logged_anon_v1';
+
+    let alreadyLoggedAnon = false;
+    try {
+      alreadyLoggedAnon = window.sessionStorage.getItem('alboob_visit_logged_anon_v1') === '1';
+      if (window.sessionStorage.getItem(sessionKey) === '1') {
+        return;
+      }
+      window.sessionStorage.setItem(sessionKey, '1');
+      if (isParentSession) {
+        window.sessionStorage.setItem('alboob_visit_logged_anon_v1', '1');
+      }
+    } catch {
+      // continue even if sessionStorage is restricted
+    }
+
+    void recordAcademyLinkVisit({
+      fbUser,
+      profile,
+      invitedUsername: initialVisitMetaRef.current.invitedUsername,
+      refTag: initialVisitMetaRef.current.refTag,
+      pagePath: initialVisitMetaRef.current.pagePath,
+      incrementCount: !(isParentSession && alreadyLoggedAnon),
+    });
+  }, [authReady, fbUser, profile]);
+
+  useEffect(() => {
+    if (profile && profile.role !== 'assistant_coach') {
       void syncPushSubscriptionIfGranted(profile);
     }
   }, [profile]);
 
   const openAuth = (tab: AuthModalTab) => {
+    setRevokedNotice('');
     setAuthModalTab(tab);
     setAuthModalOpen(true);
   };
@@ -111,6 +219,10 @@ export default function App() {
   };
 
   const handleNavigateParent = () => {
+    if (profile?.role === 'assistant_coach') {
+      setView('assistant_coach');
+      return;
+    }
     if (!fbUser) {
       openAuth('login_parent');
       return;
@@ -119,6 +231,10 @@ export default function App() {
   };
 
   const handleNavigateCoach = () => {
+    if (profile?.role === 'assistant_coach') {
+      setView('assistant_coach');
+      return;
+    }
     if (!fbUser || !isCoachUser(fbUser)) {
       openAuth('login_coach');
       return;
@@ -234,13 +350,13 @@ export default function App() {
               type="button"
               onClick={handleNavigateCoach}
               className={`hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                view === 'coach'
+                view === 'coach' || view === 'assistant_coach'
                   ? 'bg-[#D4A843] text-[#111315] border-[#D4A843]'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700'
               }`}
             >
               <Shield className="w-3.5 h-3.5 text-[#D4A843]" />
-              <span>لوحة المدرب</span>
+              <span>{profile?.role === 'assistant_coach' ? 'مراجعة الكتالوج' : 'لوحة المدرب'}</span>
             </button>
 
             {fbUser ? (
@@ -256,10 +372,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openAuth('login_parent')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#111315] bg-[#D4A843] hover:bg-[#c59834] rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-bold text-[#111315] bg-[#D4A843] hover:bg-[#c59834] rounded-lg transition-colors whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>دخول البوابة</span>
+                <span>دخول / إنشاء حساب</span>
               </button>
             )}
           </div>
@@ -299,26 +415,56 @@ export default function App() {
             type="button"
             onClick={handleNavigateCoach}
             className={`py-2.5 flex items-center justify-center gap-1 transition-colors ${
-              view === 'coach' ? 'text-[#D4A843] bg-zinc-900/70' : 'text-zinc-300'
+              view === 'coach' || view === 'assistant_coach' ? 'text-[#D4A843] bg-zinc-900/70' : 'text-zinc-300'
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
-            <span>المدرب</span>
+            <span>{profile?.role === 'assistant_coach' ? 'الكتالوج' : 'المدرب'}</span>
           </button>
         </div>
       </header>
 
       {/* Main Viewport */}
       <main className="relative z-10 flex-1">
+        {revokedNotice && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+            <div className="flex items-start justify-between gap-3 px-4 py-3 bg-red-50 border border-red-200 text-[#B91C1C] rounded-xl text-xs sm:text-sm font-semibold">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{revokedNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRevokedNotice('')}
+                className="p-0.5 text-[#B91C1C] hover:text-red-900"
+                aria-label="إغلاق التنبيه"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
         {!authReady ? (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center text-sm text-zinc-500">
             جاري تهيئة المنصة...
           </div>
         ) : view === 'coach' && fbUser && isCoachUser(fbUser) && profile?.role === 'coach' ? (
-          <CoachDashboard profile={profile} />
-        ) : view === 'parent' && fbUser ? (
+          <CoachDashboard
+            profile={profile}
+            onProfileUpdated={(updated) => setProfile(updated)}
+          />
+        ) : view === 'assistant_coach' && fbUser && profile?.role === 'assistant_coach' ? (
+          <AssistantCoachPortal
+            profile={profile}
+            onProfileUpdated={(updated) => setProfile(updated)}
+          />
+        ) : view === 'parent' && fbUser && profile?.role !== 'assistant_coach' ? (
           profile ? (
-            <ParentPortal profile={profile} emailVerified={fbUser.emailVerified} />
+            <ParentPortal
+              profile={profile}
+              emailVerified={fbUser.emailVerified}
+              onProfileUpdated={(updated) => setProfile(updated)}
+            />
           ) : (
             <ParentOnboarding
               fbUser={fbUser}

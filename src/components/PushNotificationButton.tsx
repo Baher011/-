@@ -1,8 +1,19 @@
-import { useState } from 'react';
-import { AlertTriangle, Bell, CheckCircle2, Send, Share, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  Bell,
+  CheckCircle2,
+  RefreshCw,
+  Send,
+  Share,
+  Smartphone,
+  X,
+} from 'lucide-react';
+import {
+  checkServerPushStatus,
   enablePushNotifications,
   sendTestBackgroundPush,
+  subscribeDeviceToWebPush,
   type PushEnableResult,
 } from '../lib/fcm';
 import type { UserProfile } from '../types';
@@ -17,11 +28,38 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
       ? Notification.permission
       : 'unsupported'
   );
+  const [serverLinked, setServerLinked] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const [feedback, setFeedback] = useState<PushEnableResult | null>(null);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<'ios' | 'blocked' | 'android' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (permission !== 'granted' || !profile) {
+      setServerLinked(null);
+      return;
+    }
+
+    const verifyAndHeal = async () => {
+      const status = await checkServerPushStatus();
+      if (!active) return;
+      if (status.registeredOnServer) {
+        setServerLinked(true);
+        return;
+      }
+      // Auto re-register seamlessly if server restarted or SW migrated to root scope
+      const subRes = await subscribeDeviceToWebPush(profile);
+      if (!active) return;
+      setServerLinked(subRes.serverSaved);
+    };
+
+    void verifyAndHeal();
+    return () => {
+      active = false;
+    };
+  }, [permission, profile?.uid]);
 
   const handleEnable = async () => {
     setBusy(true);
@@ -32,8 +70,15 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
         setPermission(Notification.permission);
       }
       setFeedback(result);
-      if (result.status === 'ios_requires_pwa' || result.status === 'denied') {
-        setShowHelpModal(true);
+      if (result.status === 'enabled') {
+        setServerLinked(result.backgroundPushRegistered);
+      } else if (result.status === 'error') {
+        setServerLinked(false);
+      }
+      if (result.status === 'ios_requires_pwa') {
+        setHelpTopic('ios');
+      } else if (result.status === 'denied') {
+        setHelpTopic('blocked');
       }
     } finally {
       setBusy(false);
@@ -45,6 +90,7 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
     setTestMsg(null);
     try {
       const res = await sendTestBackgroundPush(profile);
+      setServerLinked(res.ok ? true : serverLinked);
       setTestMsg({ ok: res.ok, text: res.message });
     } finally {
       setTestBusy(false);
@@ -60,15 +106,33 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
       <div className="flex flex-col items-start gap-1">
         {permission === 'granted' ? (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleEnable}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-              <span>{busy ? 'جاري التحديث...' : 'إشعارات الخلفية مفعّلة'}</span>
-            </button>
+            {serverLinked === false ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleEnable}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className="w-4 h-4 text-amber-700" />
+                <span>{busy ? 'جاري إعادة الربط...' : 'إعادة ربط إشعارات الخلفية'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleEnable}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                <span>
+                  {busy
+                    ? 'جاري التحديث...'
+                    : serverLinked === true
+                      ? 'إشعارات الخلفية نشطة'
+                      : 'جاري التحقق من الربط...'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               disabled={testBusy}
@@ -77,6 +141,15 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
             >
               <Send className="w-3.5 h-3.5 text-[#B91C1C]" />
               <span>{testBusy ? 'جاري الإرسال...' : 'تجربة إشعار الخلفية'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHelpTopic('android')}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-zinc-600 bg-zinc-50 border border-zinc-200 hover:text-[#111315] hover:border-zinc-300 rounded-lg transition-colors whitespace-nowrap"
+              title="نصيحة لوصول الإشعارات فوراً عند إغلاق الهاتف"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>ضبط الهاتف</span>
             </button>
           </div>
         ) : (
@@ -105,8 +178,14 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
           </button>
         )}
 
-        {feedback && feedback.status === 'enabled' && !testMsg && (
-          <span className="text-[11px] text-emerald-700 font-medium">{feedback.message}</span>
+        {feedback && !testMsg && (
+          <span
+            className={`text-[11px] font-medium ${
+              feedback.status === 'enabled' ? 'text-emerald-700' : 'text-[#B91C1C]'
+            }`}
+          >
+            {feedback.message}
+          </span>
         )}
         {testMsg && (
           <span
@@ -119,7 +198,7 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
         )}
       </div>
 
-      {showHelpModal && feedback && (
+      {helpTopic && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4"
           role="dialog"
@@ -130,14 +209,16 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
               <div className="flex items-center gap-2">
                 <Bell className="w-5 h-5 text-[#D4A843]" />
                 <h3 className="text-base font-bold">
-                  {feedback.status === 'ios_requires_pwa'
+                  {helpTopic === 'ios'
                     ? 'تفعيل الإشعارات على iPhone / iPad'
-                    : 'إعادة تفعيل إذن الإشعارات'}
+                    : helpTopic === 'android'
+                      ? 'ضمان وصول الإشعار فوراً عند إغلاق الهاتف'
+                      : 'إعادة تفعيل إذن الإشعارات'}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowHelpModal(false)}
+                onClick={() => setHelpTopic(null)}
                 className="p-1 text-zinc-400 hover:text-white"
                 aria-label="إغلاق"
               >
@@ -146,29 +227,45 @@ export function PushNotificationButton({ profile }: PushNotificationButtonProps)
             </div>
 
             <div className="p-6 space-y-4 text-sm text-zinc-700 leading-relaxed">
-              <p>{feedback.message}</p>
-
-              {feedback.status === 'ios_requires_pwa' ? (
-                <ol className="space-y-2 text-xs sm:text-sm list-decimal list-inside bg-zinc-50 border border-zinc-200 rounded-lg p-4">
-                  <li>افتح التطبيق من متصفح Safari.</li>
-                  <li className="flex items-start gap-1.5">
-                    <span>اضغط زر المشاركة</span>
-                    <Share className="w-4 h-4 text-[#B91C1C] inline shrink-0 mt-0.5" />
-                    <span>ثم اختر «إضافة إلى الشاشة الرئيسية».</span>
-                  </li>
-                  <li>افتح أيقونة «البوب للقتال» من الشاشة الرئيسية واضغط «تفعيل الإشعارات الفورية».</li>
-                </ol>
+              {helpTopic === 'ios' ? (
+                <>
+                  <p>{feedback?.message || 'على أجهزة iPhone و iPad يجب تثبيت التطبيق على الشاشة الرئيسية لتفعيل إشعارات الخلفية.'}</p>
+                  <ol className="space-y-2 text-xs sm:text-sm list-decimal list-inside bg-zinc-50 border border-zinc-200 rounded-lg p-4">
+                    <li>افتح التطبيق من متصفح Safari.</li>
+                    <li className="flex items-start gap-1.5">
+                      <span>اضغط زر المشاركة</span>
+                      <Share className="w-4 h-4 text-[#B91C1C] inline shrink-0 mt-0.5" />
+                      <span>ثم اختر «إضافة إلى الشاشة الرئيسية».</span>
+                    </li>
+                    <li>افتح أيقونة «البوب للقتال» من الشاشة الرئيسية واضغط «تفعيل إشعارات الخلفية».</li>
+                  </ol>
+                </>
+              ) : helpTopic === 'android' ? (
+                <>
+                  <p>
+                    لو لاحظت أن الإشعار يتأخر حتى تفتح المتصفح على هاتف أندرويد، تأكد من هذه الإعدادات مرة واحدة فقط:
+                  </p>
+                  <ol className="space-y-2 text-xs sm:text-sm list-decimal list-inside bg-zinc-50 border border-zinc-200 rounded-lg p-4">
+                    <li>اضغط مطولاً على أيقونة التطبيق أو متصفح Chrome ثم اختر «معلومات التطبيق».</li>
+                    <li>افتح «البطارية» واختر «غير مقيّد» (Unrestricted) حتى يعمل في الخلفية.</li>
+                    <li>تأكد من إيقاف وضع توفير البيانات/الطاقة الشديد للمتصفح، وتفعيل «إشعارات الخلفية نشطة» من هنا.</li>
+                    <li>اضغط زر «تجربة إشعار الخلفية» ثم أغلق التطبيق للتأكد من وصوله فوراً.</li>
+                  </ol>
+                </>
               ) : (
-                <ol className="space-y-2 text-xs sm:text-sm list-decimal list-inside bg-zinc-50 border border-zinc-200 rounded-lg p-4">
-                  <li>اضغط على أيقونة القفل أو الإعدادات بجانب رابط الموقع في المتصفح.</li>
-                  <li>افتح «الأذونات» (Permissions) أو «إعدادات الموقع».</li>
-                  <li>غيّر خيار «الإشعارات» (Notifications) إلى «السماح» (Allow) ثم أعد تحميل الصفحة.</li>
-                </ol>
+                <>
+                  <p>{feedback?.message || 'تم حظر إذن الإشعارات مسبقاً في إعدادات المتصفح.'}</p>
+                  <ol className="space-y-2 text-xs sm:text-sm list-decimal list-inside bg-zinc-50 border border-zinc-200 rounded-lg p-4">
+                    <li>اضغط على أيقونة القفل أو الإعدادات بجانب رابط الموقع في المتصفح.</li>
+                    <li>افتح «الأذونات» (Permissions) أو «إعدادات الموقع».</li>
+                    <li>غيّر خيار «الإشعارات» (Notifications) إلى «السماح» (Allow) ثم أعد تحميل الصفحة.</li>
+                  </ol>
+                </>
               )}
 
               <button
                 type="button"
-                onClick={() => setShowHelpModal(false)}
+                onClick={() => setHelpTopic(null)}
                 className="w-full py-2.5 bg-[#111315] hover:bg-zinc-800 text-white text-sm font-semibold rounded-lg"
               >
                 حسناً

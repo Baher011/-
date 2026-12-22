@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { UserPlus } from 'lucide-react';
-import { DISCIPLINES } from '../lib/format';
+import { Camera, CheckCircle2, Trash2, UserPlus, UserRound } from 'lucide-react';
+import {
+  AGE_CATEGORIES,
+  DISCIPLINES,
+  formatCurrencyEGP,
+  getAgeCategory,
+  getAgeCategoryMeta,
+  getDisciplineMonthlyFee,
+} from '../lib/format';
 import { formatParentIdentifier, registerParentWithChild } from '../lib/firestoreApi';
+import { compressImageFileToDataUrl } from '../lib/imageCompression';
 import type { Discipline, UserProfile } from '../types';
 
 interface ParentOnboardingProps {
@@ -17,8 +25,26 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
   const [childAge, setChildAge] = useState('9');
   const [discipline, setDiscipline] = useState<Discipline>('كيك بوكسينج');
   const [medicalNotes, setMedicalNotes] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [photoCompressing, setPhotoCompressing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setPhotoCompressing(true);
+    try {
+      const result = await compressImageFileToDataUrl(file);
+      setPhotoUrl(result.dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تجهيز الصورة الشخصية');
+    } finally {
+      setPhotoCompressing(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +58,7 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
         childAge: Number(childAge),
         discipline,
         medicalNotes,
+        photoUrl,
       });
       onComplete(profile);
     } catch (err) {
@@ -43,31 +70,53 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <div className="bg-white/95 border border-zinc-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white/95 border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="px-6 py-5 bg-[#111315] text-white border-b border-zinc-800 flex items-center gap-3">
           <img
             src="/alboob-logo.png"
             alt="شعار أكاديمية البوب"
-            className="w-9 h-9 rounded-md object-contain bg-[#111315] border border-[#D4A843]/40 shrink-0"
+            className="w-10 h-10 rounded-lg object-contain bg-[#111315] border border-[#D4A843]/50 shrink-0"
           />
           <div>
-            <h1 className="text-lg font-bold">استكمال بيانات ولي الأمر واللاعب</h1>
+            <h1 className="text-lg font-extrabold">الخطوة الأخيرة: تسجيل بياناتك وبيانات اللاعب</h1>
             <p className="text-xs text-zinc-400 mt-0.5 font-mono" dir="ltr">
               {formatParentIdentifier(fbUser.email || '')}
             </p>
           </div>
         </div>
 
+        {/* 2-Step Onboarding Progress Strip */}
+        <div className="bg-[#F8F8F6] border-b border-zinc-200 px-6 py-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div className="flex items-center gap-2 text-emerald-800 font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>01. تم تأكيد حساب Google بنجاح</span>
+          </div>
+          <div className="flex items-center gap-2 text-[#111315] font-extrabold">
+            <span className="w-5 h-5 rounded bg-[#B91C1C] text-white font-mono text-[11px] flex items-center justify-center shrink-0">
+              02
+            </span>
+            <span>02. أدخل البيانات التالية ليفتح حسابك والكارنيه</span>
+          </div>
+        </div>
+
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <p className="text-sm text-zinc-600 leading-relaxed">
-            أهلاً بك في أكاديمية البوب للفنون القتالية. أدخل بياناتك وبيانات ابنك مرة واحدة لربط حسابك بسجل الحضور والانصراف واستقبال إشعارات كابتن باهر مراد.
-          </p>
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 leading-relaxed space-y-1">
+            <div className="font-bold text-[#111315]">لماذا نطلب هذه البيانات؟</div>
+            <p>
+              هذه الخطوة تتم <span className="font-bold">مرة واحدة فقط</span>؛ لحفظ اسمك ورقم هاتفك للتواصل واستلام إشعارات الحضور والاشتراكات، وإصدار الكارنيه الرسمي لابنك مباشرة.
+            </p>
+          </div>
 
           {error && (
             <div className="px-4 py-3 bg-red-50 border border-red-200 text-red-800 text-sm rounded-lg">
               {error}
             </div>
           )}
+
+          <div className="space-y-1">
+            <div className="text-sm font-extrabold text-[#111315]">أولاً: بيانات ولي الأمر</div>
+            <p className="text-xs text-zinc-500">تُستخدم للتواصل وتفعيل إشعارات الحضور والانصراف.</p>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -86,7 +135,7 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
 
             <div>
               <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                رقم الموبايل (للتواصل والواتساب) *
+                رقم الموبايل (عليه واتساب) *
               </label>
               <input
                 type="tel"
@@ -101,7 +150,12 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
           </div>
 
           <div className="pt-4 border-t border-zinc-200 space-y-4">
-            <div className="text-sm font-bold text-[#111315]">بيانات الابن / اللاعب</div>
+            <div>
+              <div className="text-sm font-extrabold text-[#111315]">ثانياً: بيانات الابن / اللاعب</div>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                تظهر هذه البيانات على كارنيه اللاعب الرسمي، ويمكنك إضافة أكثر من ابن لاحقاً من داخل البوابة.
+              </p>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
@@ -119,9 +173,18 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                  العمر (سنة) *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-semibold text-zinc-700">
+                    العمر (سنة) *
+                  </label>
+                  {childAge && Number(childAge) > 0 && (
+                    <span
+                      className={`px-2 py-0.5 text-[11px] font-bold border rounded ${getAgeCategoryMeta(Number(childAge)).badgeCls}`}
+                    >
+                      {getAgeCategory(Number(childAge))}
+                    </span>
+                  )}
+                </div>
                 <input
                   type="number"
                   min={4}
@@ -134,10 +197,28 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-[#F8F8F6] border border-zinc-200 rounded-lg px-3 py-2">
+              <span className="font-semibold text-zinc-600 ml-1">التصنيف التلقائي:</span>
+              {AGE_CATEGORIES.map((cat) => {
+                const isCurrent =
+                  Boolean(childAge) && Number(childAge) > 0 && getAgeCategory(Number(childAge)) === cat.label;
+                return (
+                  <span
+                    key={cat.label}
+                    className={`px-2 py-0.5 rounded border ${
+                      isCurrent ? `${cat.badgeCls} font-bold` : 'bg-white text-zinc-500 border-zinc-200'
+                    }`}
+                  >
+                    {cat.label} ({cat.rangeText})
+                  </span>
+                );
+              })}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                  التدريب (الاشتراك الشهري 250 ج.م)
+                  التدريب (الاشتراك الشهري {formatCurrencyEGP(getDisciplineMonthlyFee(discipline))})
                 </label>
                 <select
                   value={discipline}
@@ -146,7 +227,7 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
                 >
                   {DISCIPLINES.map((d) => (
                     <option key={d} value={d}>
-                      {d}
+                      {d} — {formatCurrencyEGP(getDisciplineMonthlyFee(d))} / شهر
                     </option>
                   ))}
                 </select>
@@ -163,6 +244,57 @@ export function ParentOnboarding({ fbUser, onComplete }: ParentOnboardingProps) 
                   placeholder="مثال: لا توجد ملاحظات صحية"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:border-[#111315]"
                 />
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#F8F8F6] border border-zinc-200 rounded-xl flex items-center gap-4">
+              <div className="w-16 h-20 rounded-md overflow-hidden border border-zinc-300 bg-white flex items-center justify-center shrink-0">
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt="معاينة الصورة الشخصية للكارنيه"
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <UserRound className="w-7 h-7 text-zinc-400" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="text-xs font-bold text-[#111315]">
+                  الصورة الشخصية للكارنيه (اختياري)
+                </div>
+                <p className="text-[11px] text-zinc-600 leading-relaxed">
+                  تظهر في بطاقة الكارنيه الرسمية للاعب ويمكن تعديلها لاحقاً في أي وقت.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#111315] hover:bg-zinc-800 text-white rounded-md cursor-pointer transition-colors">
+                    <Camera className="w-3.5 h-3.5 text-[#D4A843]" />
+                    <span>
+                      {photoCompressing
+                        ? 'جاري التجهيز...'
+                        : photoUrl
+                          ? 'تغيير الصورة'
+                          : 'اختيار صورة شخصية'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoFileChange}
+                      disabled={photoCompressing || saving}
+                      className="sr-only"
+                    />
+                  </label>
+                  {photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPhotoUrl('')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-md"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>إزالة</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

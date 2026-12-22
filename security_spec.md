@@ -7,6 +7,9 @@
 4. **Coach Authority on Operational Records**: Only the Coach/Admin can create or modify attendance records, record payments, or send notifications. Parents can only mark `read: true` on their own notifications.
 5. **Temporal & Structural Integrity**: All `createdAt` / `updatedAt` timestamps must match `request.time`; all string lengths, numeric ranges, enums, and document IDs are strictly validated.
 6. **Catalog Moderation Integrity**: Photos in `/catalogPhotos/{photoId}` submitted by parents are strictly forced to `status: "pending"`, `submittedByRole: "parent"`, and empty `coachNote`. Only the Coach/Admin can publish directly as `"approved"` or approve/reject parent submissions; public homepage reads are strictly limited to `status == "approved"`.
+7. **Parent Login Credentials Note Isolation**: Optional `loginUsername` and `loginPasswordNote` fields stored on `/users/{userId}` inherit strict PII isolation (`get` restricted to `isOwner(userId) || isCoach()`, `list` restricted to `isCoach()`) and strict length bounds (`<= 160` and `<= 64`).
+8. **Link Visit Audit Integrity**: Anyone opening the app link may create a strictly validated `/linkVisits/{visitId}` log with `createdAt == request.time`, immutable updates (`allow update: if false`), forced `visitorUid == ''` and `visitorName == 'زائر جديد'` for unauthenticated visits, or `visitorUid == request.auth.uid` for signed-in parent visits. Reading, listing, and deleting visit logs are restricted strictly to the Coach/Admin.
+9. **Deleted/Revoked Parent Account Enforcement**: Only the Coach/Admin can create, update, list, or delete `/revokedAccounts/{userId}`. A revoked user cannot recreate their `/users/{userId}` profile or create `/athletes/{athleteId}` records.
 
 ## Dirty Dozen Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Self-Assigned Coach Role**: Parent creates `/users/{uid}` with `role: "coach"`.
@@ -23,4 +26,7 @@
 12. **Immutable Owner Tampering**: Updating `/athletes/{id}` to change `parentUid` or `createdAt`.
 13. **Parent Self-Approving Catalog Photo**: Parent creates `/catalogPhotos/{id}` with `status: "approved"` or `submittedByRole: "coach"`.
 14. **Reading Unapproved Photos of Another Parent**: Anonymous visitor or Parent B lists `/catalogPhotos` without `status == "approved"` or matching `submittedByUid`.
-
+15. **Unauthorized Visit History Scrape**: Anonymous visitor or Parent attempts `get` or `list` on `/linkVisits`.
+16. **Visit Identity Spoofing**: Unauthenticated visitor creates `/linkVisits/{id}` with `visitorType: "parent"` or non-empty `visitorUid`.
+17. **Revoked User Re-Registration**: A user listed in `/revokedAccounts/{uid}` attempts to create `/users/{uid}` or `/athletes/{id}`.
+18. **Self-Unblocking Revocation**: A revoked user attempts to delete or list `/revokedAccounts`.

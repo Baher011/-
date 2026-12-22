@@ -32,7 +32,7 @@ const CATALOG_PHOTOS: CatalogPhoto[] = [
     id: 'cat-01',
     src: '/assets/aistudio/IMG_________________a6567e8f.jpg',
     title: 'الهوية الرسمية لأكاديمية البوب',
-    caption: 'تدريب كونغ فو · كيك بوكسينج · MMA بإشراف كابتن باهر مراد (01080486524)',
+    caption: 'تدريب كونغ فو · كيك بوكسينج · ملاكمة · MMA بإشراف كابتن باهر مراد (01080486524)',
     category: 'identity',
   },
   {

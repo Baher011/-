@@ -32,8 +32,27 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidPhotoUrl(val) {
+      return val is string && (
+        val == '' || (
+          val.size() >= 30 && val.size() <= 450000 && (
+            val[0:23] == 'data:image/jpeg;base64,' ||
+            val[0:22] == 'data:image/png;base64,' ||
+            val[0:23] == 'data:image/webp;base64,'
+          )
+        )
+      );
+    }
+
     function isCoach() {
       return isVerifiedUser() && request.auth.token.email == 'bahermuorad2@gmail.com';
+    }
+
+    function isAssistantCoach() {
+      return isSignedIn()
+        && !exists(/databases/$(database)/documents/revokedAccounts/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'assistant_coach';
     }
 
     function isOwner(userId) {
@@ -55,12 +74,17 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'fullName', 'phone', 'email', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fullName', 'phone', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'phone', 'email', 'role', 'loginUsername', 'loginPasswordNote', 'specialty', 'cardCode', 'photoUrl', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
         && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 && data.phone.matches('^[0-9+\\-\\s]+$')
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
-        && data.role in ['parent', 'coach']
+        && data.role in ['parent', 'coach', 'assistant_coach']
+        && (!('loginUsername' in data) || (data.loginUsername is string && data.loginUsername.size() <= 160))
+        && (!('loginPasswordNote' in data) || (data.loginPasswordNote is string && data.loginPasswordNote.size() <= 64))
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 120))
+        && (!('cardCode' in data) || (data.cardCode is string && (data.cardCode == '' || (data.cardCode.size() >= 3 && data.cardCode.size() <= 24))))
+        && (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -74,7 +98,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'athleteCode', 'parentUid', 'parentEmail', 'parentName', 'parentPhone',
           'fullName', 'age', 'discipline', 'groupSchedule', 'monthlyFee',
-          'medicalNotes', 'active', 'createdAt', 'updatedAt'
+          'medicalNotes', 'subscriptionDate', 'photoUrl', 'active', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && (!('athleteCode' in data) || (data.athleteCode is string && data.athleteCode.size() >= 3 && data.athleteCode.size() <= 24))
@@ -84,10 +108,12 @@ service cloud.firestore {
         && data.parentPhone is string && data.parentPhone.size() >= 8 && data.parentPhone.size() <= 20
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
         && data.age is number && data.age >= 4 && data.age <= 35
-        && data.discipline in ['كيك بوكسينج', 'كونغ فو', 'MMA']
+        && data.discipline in ['كيك بوكسينج', 'كونغ فو', 'ملاكمة', 'MMA']
         && data.groupSchedule is string && data.groupSchedule.size() >= 2 && data.groupSchedule.size() <= 120
         && data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 10000
         && data.medicalNotes is string && data.medicalNotes.size() <= 300
+        && (!('subscriptionDate' in data) || (data.subscriptionDate is string && (data.subscriptionDate == '' || (data.subscriptionDate.size() == 10 && data.subscriptionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))))
+        && (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl))
         && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -123,7 +149,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'athleteId', 'parentUid', 'parentEmail', 'month',
-          'amount', 'method', 'paidAt', 'recordedBy', 'notes', 'createdAt'
+          'amount', 'method', 'planType', 'paidAt', 'recordedBy', 'notes', 'createdAt'
         ])
         && isValidId(data.id)
         && isValidId(data.athleteId)
@@ -132,6 +158,7 @@ service cloud.firestore {
         && data.month is string && data.month.size() == 7 && data.month.matches('^\\d{4}-\\d{2}$')
         && data.amount is number && data.amount > 0 && data.amount <= 50000
         && data.method in ['نقدي', 'إنستاباي', 'فودافون كاش', 'تحويل بنكي']
+        && (!('planType' in data) || data.planType in ['full', 'half'])
         && data.paidAt is string && data.paidAt.size() >= 1 && data.paidAt.size() <= 64
         && data.recordedBy is string && data.recordedBy.size() >= 2 && data.recordedBy.size() <= 100
         && data.notes is string && data.notes.size() <= 300
@@ -228,7 +255,7 @@ service cloud.firestore {
         && data.parentPhone is string && data.parentPhone.size() >= 8 && data.parentPhone.size() <= 20 && data.parentPhone.matches('^[0-9+\\-\\s]+$')
         && data.athleteName is string && data.athleteName.size() >= 2 && data.athleteName.size() <= 100
         && data.age is number && data.age >= 4 && data.age <= 35
-        && data.discipline in ['كيك بوكسينج', 'كونغ فو', 'MMA']
+        && data.discipline in ['كيك بوكسينج', 'كونغ فو', 'ملاكمة', 'MMA']
         && data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 10000
         && data.notes is string && data.notes.size() <= 400
         && data.status in ['pending', 'contacted', 'approved', 'rejected']
@@ -280,6 +307,58 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLinkVisit(data) {
+      return data.keys().hasAll([
+          'id', 'date', 'visitorType', 'visitorUid', 'visitorName',
+          'invitedUsername', 'deviceType', 'deviceLabel', 'pagePath',
+          'referrerHost', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'visitorType', 'visitorUid', 'visitorName',
+          'invitedUsername', 'deviceType', 'deviceLabel', 'pagePath',
+          'referrerHost', 'refTag', 'browserName', 'osLabel', 'deviceModel',
+          'screenSize', 'browserLang', 'timezone', 'connectionType',
+          'visitorCity', 'visitorCountry', 'visitorIsp', 'visitorIp',
+          'visitorToken', 'visitNumber', 'rememberedIdentity', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.visitorType in ['anonymous', 'parent', 'invite_link']
+        && data.visitorUid is string && data.visitorUid.size() <= 128
+        && data.visitorName is string && data.visitorName.size() >= 2 && data.visitorName.size() <= 100
+        && data.invitedUsername is string && data.invitedUsername.size() <= 160
+        && data.deviceType in ['mobile', 'tablet', 'desktop']
+        && data.deviceLabel is string && data.deviceLabel.size() >= 2 && data.deviceLabel.size() <= 60
+        && data.pagePath is string && data.pagePath.size() >= 1 && data.pagePath.size() <= 160
+        && data.referrerHost is string && data.referrerHost.size() <= 120
+        && (!('refTag' in data) || (data.refTag is string && data.refTag.size() <= 100))
+        && (!('browserName' in data) || (data.browserName is string && data.browserName.size() <= 60))
+        && (!('osLabel' in data) || (data.osLabel is string && data.osLabel.size() <= 60))
+        && (!('deviceModel' in data) || (data.deviceModel is string && data.deviceModel.size() <= 80))
+        && (!('screenSize' in data) || (data.screenSize is string && data.screenSize.size() <= 30))
+        && (!('browserLang' in data) || (data.browserLang is string && data.browserLang.size() <= 30))
+        && (!('timezone' in data) || (data.timezone is string && data.timezone.size() <= 60))
+        && (!('connectionType' in data) || (data.connectionType is string && data.connectionType.size() <= 30))
+        && (!('visitorCity' in data) || (data.visitorCity is string && data.visitorCity.size() <= 100))
+        && (!('visitorCountry' in data) || (data.visitorCountry is string && data.visitorCountry.size() <= 60))
+        && (!('visitorIsp' in data) || (data.visitorIsp is string && data.visitorIsp.size() <= 100))
+        && (!('visitorIp' in data) || (data.visitorIp is string && data.visitorIp.size() <= 64))
+        && (!('visitorToken' in data) || (data.visitorToken is string && data.visitorToken.size() <= 64))
+        && (!('visitNumber' in data) || (data.visitNumber is int && data.visitNumber >= 1 && data.visitNumber <= 10000))
+        && (!('rememberedIdentity' in data) || (data.rememberedIdentity is string && data.rememberedIdentity.size() <= 140))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRevokedAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'reason', 'revokedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'reason', 'revokedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 160
+        && data.fullName is string && data.fullName.size() <= 100
+        && data.reason is string && data.reason.size() <= 200
+        && data.revokedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. User Profiles (PII Isolated)
@@ -294,7 +373,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isCoach() ||
-          (isOwner(userId) && incoming().role == 'parent' && incoming().email == request.auth.token.email)
+          (
+            isOwner(userId)
+            && incoming().role == 'parent'
+            && incoming().email == request.auth.token.email
+            && !exists(/databases/$(database)/documents/revokedAccounts/$(userId))
+          )
         );
       allow update: if isSignedIn()
         && isValidId(userId)
@@ -308,7 +392,7 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().role == existing().role
             && incoming().email == existing().email
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'loginUsername', 'loginPasswordNote', 'photoUrl', 'updatedAt'])
           )
         );
       allow delete: if isCoach() && isValidId(userId);
@@ -329,7 +413,11 @@ service cloud.firestore {
           (
             incoming().parentUid == request.auth.uid
             && incoming().parentEmail == request.auth.token.email
-            && incoming().monthlyFee == 250
+            && (
+              (incoming().discipline == 'MMA' && incoming().monthlyFee == 500) ||
+              (incoming().discipline in ['كيك بوكسينج', 'كونغ فو', 'ملاكمة'] && incoming().monthlyFee == 300)
+            )
+            && !exists(/databases/$(database)/documents/revokedAccounts/$(request.auth.uid))
           )
         );
       allow update: if isSignedIn()
@@ -346,7 +434,7 @@ service cloud.firestore {
             && incoming().parentUid == request.auth.uid
             && incoming().parentEmail == existing().parentEmail
             && incoming().monthlyFee == existing().monthlyFee
-            && incoming().diff(existing()).affectedKeys().hasOnly(['parentUid', 'medicalNotes', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['parentUid', 'medicalNotes', 'photoUrl', 'updatedAt'])
           )
         );
       allow delete: if isCoach() && isValidId(athleteId);
@@ -389,7 +477,10 @@ service cloud.firestore {
         && isValidPayment(incoming())
         && incoming().id == existing().id
         && incoming().athleteId == existing().athleteId
-        && incoming().createdAt == existing().createdAt;
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'month', 'amount', 'method', 'planType', 'paidAt', 'notes'
+        ]);
       allow delete: if isCoach() && isValidId(paymentId);
     }
 
@@ -502,7 +593,10 @@ service cloud.firestore {
         && incoming().status == 'pending'
         && incoming().coachNote == ''
         && incoming().linkedAthleteId == ''
-        && incoming().monthlyFee == 250
+        && (
+          (incoming().discipline == 'MMA' && incoming().monthlyFee == 500) ||
+          (incoming().discipline in ['كيك بوكسينج', 'كونغ فو', 'ملاكمة'] && incoming().monthlyFee == 300)
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isCoach()
@@ -526,9 +620,10 @@ service cloud.firestore {
       allow delete: if isCoach() && isValidId(holidayId);
     }
 
-    // 10. Academy Photo Catalog (Public Approved Reads, Parent Pending Submissions, Coach Full Moderation & Direct Publish)
+    // 10. Academy Photo Catalog (Public Approved Reads, Parent Pending Submissions, Assistant Coach Approve/Reject Only, Coach Full Moderation & Direct Publish)
     match /catalogPhotos/{photoId} {
       allow get, list: if isCoach()
+        || isAssistantCoach()
         || existing().status == 'approved'
         || (isSignedIn() && existing().submittedByUid == request.auth.uid);
       allow create: if isSignedIn()
@@ -549,8 +644,7 @@ service cloud.firestore {
             && incoming().coachNote == ''
           )
         );
-      allow update: if isCoach()
-        && isValidId(photoId)
+      allow update: if isValidId(photoId)
         && isValidCatalogPhoto(incoming())
         && incoming().id == existing().id
         && incoming().submittedByUid == existing().submittedByUid
@@ -558,12 +652,60 @@ service cloud.firestore {
         && incoming().imageUrl == existing().imageUrl
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'caption', 'category', 'coachNote', 'updatedAt']);
+        && (
+          (
+            isCoach()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'caption', 'category', 'coachNote', 'updatedAt'])
+          ) || (
+            isAssistantCoach()
+            && incoming().title == existing().title
+            && incoming().caption == existing().caption
+            && incoming().category == existing().category
+            && incoming().athleteId == existing().athleteId
+            && incoming().athleteName == existing().athleteName
+            && incoming().status in ['pending', 'approved', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'coachNote', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(photoId)
         && (
           isCoach()
           || (isSignedIn() && existing().submittedByUid == request.auth.uid && existing().status == 'pending')
         );
+    }
+
+    // 11. Academy Link Visits (Public/Parent Create Visit Log, Coach Only Reads & Deletes)
+    match /linkVisits/{visitId} {
+      allow get, list: if isCoach();
+      allow create: if isValidId(visitId)
+        && isValidLinkVisit(incoming())
+        && incoming().id == visitId
+        && incoming().createdAt == request.time
+        && (
+          (
+            incoming().visitorType == 'parent'
+            && isSignedIn()
+            && incoming().visitorUid == request.auth.uid
+          ) || (
+            incoming().visitorType in ['anonymous', 'invite_link']
+            && incoming().visitorUid == ''
+            && incoming().visitorName == 'زائر جديد'
+          )
+        );
+      allow update: if false;
+      allow delete: if isCoach() && isValidId(visitId);
+    }
+
+    // 12. Revoked / Deleted Parent Accounts (Coach Managed, Owner Can Check Own UID)
+    match /revokedAccounts/{userId} {
+      allow get: if isValidId(userId) && (isCoach() || isOwner(userId));
+      allow list: if isCoach();
+      allow create, update: if isCoach()
+        && isValidId(userId)
+        && isValidRevokedAccount(incoming())
+        && incoming().uid == userId
+        && incoming().revokedAt == request.time;
+      allow delete: if isCoach() && isValidId(userId);
     }
   }
 }

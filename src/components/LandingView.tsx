@@ -6,11 +6,14 @@ import {
   CalendarCheck,
   CheckCircle2,
   Clock,
+  KeyRound,
+  LogIn,
   MapPin,
   MessageCircle,
   Phone,
   Send,
   ShieldCheck,
+  UserCheck,
   UserPlus,
   Wallet,
 } from 'lucide-react';
@@ -19,7 +22,15 @@ import { AcademyImage } from './AcademyImage';
 import { AcademyLinksSection } from './AcademyLinksSection';
 import type { AuthModalTab } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
-import { DISCIPLINES, DEFAULT_MONTHLY_FEE, formatCurrencyEGP } from '../lib/format';
+import {
+  AGE_CATEGORIES,
+  DISCIPLINES,
+  DISCIPLINE_MONTHLY_FEES,
+  formatCurrencyEGP,
+  getAgeCategory,
+  getAgeCategoryMeta,
+  getDisciplineMonthlyFee,
+} from '../lib/format';
 import { SCHEDULE_MAP, submitPublicRegistrationRequest } from '../lib/firestoreApi';
 import type { Discipline, RegistrationRequest } from '../types';
 
@@ -36,7 +47,7 @@ const PROGRAMS = [
     title: 'كيك بوكسينج (Kickboxing)',
     federation: 'الاتحاد المصري للكيك بوكسينج · E.K.F',
     schedule: 'الإثنين والأربعاء والجمعة · 5:00 م',
-    fee: '250 ج.م / شهر',
+    fee: `${formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['كيك بوكسينج'])} / شهر`,
     summary:
       'تدريب احترافي على اللكمات والركلات واللياقة البدنية العالية مع تجهيزات أمان كاملة وإشراف مباشر من الكابتن.',
   },
@@ -45,16 +56,25 @@ const PROGRAMS = [
     title: 'كونغ فو (Wushu Kung-Fu)',
     federation: 'الاتحاد المصري للووشو كونغ فو · EWKF',
     schedule: 'الإثنين والأربعاء والجمعة · 5:00 م',
-    fee: '250 ج.م / شهر',
+    fee: `${formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['كونغ فو'])} / شهر`,
     summary:
       'بناء المرونة والتوازن والدفاع عن النفس للناشئين وتنمية التركيز والثقة بالنفس وفق مناهج الاتحاد المصري.',
   },
   {
     num: '03',
+    title: 'الملاكمة (Boxing)',
+    federation: 'أساسيات وفنيات الملاكمة واللياقة',
+    schedule: 'الإثنين والأربعاء والجمعة · 5:00 م',
+    fee: `${formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['ملاكمة'])} / شهر`,
+    summary:
+      'تعليم الوقفة الصحيحة واللكمات الأساسية وحركة القدمين والسرعة والتحمل البدني بإشراف مباشر وآمن.',
+  },
+  {
+    num: '04',
     title: 'الفنون القتالية المختلطة (MMA)',
     federation: 'إعداد بدني وفني متكامل',
     schedule: 'الإثنين والأربعاء والجمعة · 5:00 م',
-    fee: '250 ج.م / شهر',
+    fee: `${formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES.MMA)} / شهر`,
     summary:
       'دمج منضبط بين الوقوف والقتال الأرضي والدفاع الشامل لرفع الكفاءة البدنية وقوة التحمل بأعلى معايير الأمان.',
   },
@@ -108,9 +128,10 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
   };
 
   const buildRequestWhatsAppHref = (req: RegistrationRequest) => {
+    const category = getAgeCategory(req.age);
     const lines = [
       'السلام عليكم كابتن باهر، أرسلت طلب تسجيل جديد في أكاديمية البوب:',
-      `اللاعب: ${req.athleteName} (${req.age} سنة)`,
+      `اللاعب: ${req.athleteName} (${req.age} سنة — فئة ${category})`,
       `التدريب المطلوب: ${req.discipline}`,
       `ولي الأمر: ${req.parentName}`,
       `رقم الهاتف: ${req.parentPhone}`,
@@ -197,16 +218,24 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                   <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl overflow-hidden flex flex-wrap divide-x divide-x-reverse divide-zinc-800">
                     <button
                       type="button"
+                      onClick={() => onOpenAuth('register_parent')}
+                      className="flex-1 min-w-[130px] flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <UserPlus className="w-4 h-4 text-[#D4A843] shrink-0" />
+                      <span>إنشاء حساب جديد</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onOpenAuth('login_parent')}
                       className="flex-1 min-w-[130px] flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-zinc-800 text-zinc-100 text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                      <ShieldCheck className="w-4 h-4 text-[#D4A843] shrink-0" />
-                      <span>دخول ولي الأمر</span>
+                      <LogIn className="w-4 h-4 text-[#D4A843] shrink-0" />
+                      <span>تسجيل الدخول</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenAuth('login_coach')}
-                      className="flex-1 min-w-[130px] flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="flex-1 min-w-[120px] flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-zinc-800 text-zinc-200 text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <Award className="w-4 h-4 text-[#D4A843] shrink-0" />
                       <span>حساب الكابتن</span>
@@ -223,7 +252,7 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                   <span aria-hidden="true">·</span>
                   <span>الإثنين والأربعاء والجمعة 5:00 م</span>
                   <span aria-hidden="true">·</span>
-                  <span>الاشتراك 250 ج.م</span>
+                  <span>الاشتراك: 300 ج.م · MMA 500 ج.م</span>
                   <span aria-hidden="true">·</span>
                   <a
                     href={`tel:${COACH_PHONE_DISPLAY}`}
@@ -293,9 +322,9 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
               <Wallet className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-xs sm:text-sm font-bold text-[#111315]">اشتراك شهري 250 ج.م</h3>
+              <h3 className="text-xs sm:text-sm font-bold text-[#111315]">اشتراكات شهرية واضحة</h3>
               <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
-                متابعة دقيقة لسداد الاشتراك الشهري وإشعار تأكيد فوري لولي الأمر.
+                كيك بوكسينج وكونغ فو وملاكمة 300 ج.م · MMA 500 ج.م مع إشعار تأكيد فوري بالسداد.
               </p>
             </div>
           </div>
@@ -314,6 +343,144 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
         </div>
       </section>
 
+      {/* Clear Step-by-Step Platform Guide for First-Time Visitors */}
+      <section
+        id="how-to-start-section"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10"
+      >
+        <div className="bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 border-b border-zinc-200">
+            <div>
+              <div className="text-xs font-bold text-[#B91C1C]">
+                دليل الاستخدام السريع لولي الأمر
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#111315] mt-1">
+                أول مرة تفتح المنصة؟ هذه خطوات الدخول وإنشاء الحساب بوضوح
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-zinc-600 max-w-md">
+              اختر الحالة المناسبة لك من الاختيارات الثلاثة التالية للبدء فوراً بدون أي تعقيد.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Path 1: First-time Parent */}
+            <div className="bg-[#F8F8F6] border border-zinc-200 rounded-xl p-5 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold text-[#B91C1C]">01.</span>
+                  <UserPlus className="w-5 h-5 text-[#B91C1C]" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#111315]">
+                  ولي أمر جديد (لأول مرة)
+                </h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  أنشئ حساباً جديداً لمتابعة ابنك والحصول على الكارنيه الرسمي وإشعارات الحضور الفورية.
+                </p>
+                <ol className="space-y-2 text-xs text-zinc-700 pt-1">
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">1.</span>
+                    <span>اضغط على «إنشاء حساب جديد» واختر حساب Google على هاتفك.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">2.</span>
+                    <span>اكتب اسمك ورقم موبايلك واسم ابنك وسنه ونوع التدريب.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">3.</span>
+                    <span>تُفتح البوابة فوراً ويظهر كارنيه اللاعب وإشعارات الكابتن.</span>
+                  </li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('register_parent')}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
+              >
+                <UserPlus className="w-4 h-4 shrink-0" />
+                <span>إنشاء حساب جديد (خطوتين)</span>
+              </button>
+            </div>
+
+            {/* Path 2: Existing Parent */}
+            <div className="bg-[#F8F8F6] border border-zinc-200 rounded-xl p-5 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold text-[#1E3A8A]">02.</span>
+                  <KeyRound className="w-5 h-5 text-[#1E3A8A]" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#111315]">
+                  لدي حساب أو بيانات من الكابتن
+                </h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  إذا سجلت من قبل أو أرسل لك كابتن باهر اسم مستخدم وكلمة مرور خاصة بك.
+                </p>
+                <ol className="space-y-2 text-xs text-zinc-700 pt-1">
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">1.</span>
+                    <span>اضغط على «تسجيل الدخول».</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">2.</span>
+                    <span>اكتب اليوزر وكلمة المرور، أو اضغط «الدخول بحساب Google».</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">3.</span>
+                    <span>سيبقى حسابك مفتوحاً تلقائياً على هاتفك بعد أول دخول.</span>
+                  </li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login_parent')}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 bg-[#111315] hover:bg-zinc-800 text-[#D4A843] text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
+              >
+                <UserCheck className="w-4 h-4 shrink-0" />
+                <span>تسجيل دخول ولي الأمر</span>
+              </button>
+            </div>
+
+            {/* Path 3: Public Registration Request without Account */}
+            <div className="bg-[#F8F8F6] border border-zinc-200 rounded-xl p-5 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-extrabold text-[#15803D]">03.</span>
+                  <Send className="w-5 h-5 text-[#15803D]" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#111315]">
+                  تقديم طلب انضمام بدون حساب
+                </h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  لو تريد تقديم طلب تسجيل للاعب جديد أولاً ليتواصل معك كابتن باهر مراد.
+                </p>
+                <ol className="space-y-2 text-xs text-zinc-700 pt-1">
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">1.</span>
+                    <span>انتقل لاستمارة التسجيل بالأسفل واكتب اسم اللاعب والسن واللعبة.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">2.</span>
+                    <span>اكتب رقم الواتساب الخاص بك واضغط «إرسال طلب التسجيل».</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="font-mono font-bold text-[#111315]">3.</span>
+                    <span>يصل الطلب فوراً للكابتن للتواصل معك وتأكيد الموعد.</span>
+                  </li>
+                </ol>
+              </div>
+              <button
+                type="button"
+                onClick={() => scrollToRegistration()}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 bg-white hover:bg-zinc-100 text-[#111315] border border-zinc-300 text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
+              >
+                <Send className="w-4 h-4 text-[#15803D] shrink-0" />
+                <span>املأ استمارة الالتحاق الآن</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Official Platforms & Location Section (Top Unified Box) */}
       <AcademyLinksSection />
 
@@ -323,11 +490,11 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
           <div>
             <div className="text-xs font-semibold text-[#B91C1C]">البرامج التدريبية المتاحة</div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#111315] mt-1">
-              التدريبات في أكاديمية البوب — الاشتراك 250 ج.م
+              التدريبات والأسعار في أكاديمية البوب
             </h2>
           </div>
           <p className="text-sm text-zinc-600 max-w-md">
-            تدريبات متخصصة في الكيك بوكسينج والكونغ فو و MMA تحت إشراف كابتن باهر مراد.
+            تدريبات متخصصة في الكيك بوكسينج والكونغ فو والملاكمة و MMA تحت إشراف كابتن باهر مراد.
           </p>
         </div>
 
@@ -368,7 +535,9 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
               <div className="p-4 flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-bold text-[#111315]">كيك بوكسينج و MMA</div>
-                  <div className="text-xs text-zinc-500 mt-0.5">الاشتراك الشهري 250 ج.م فقط</div>
+                  <div className="text-xs text-zinc-500 mt-0.5">
+                    كيك بوكسينج 300 ج.م · MMA 500 ج.م شهرياً
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -393,7 +562,7 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                 <div>
                   <div className="text-sm font-bold text-[#111315]">تدريب الكونغ فو للناشئين</div>
                   <div className="text-xs text-zinc-500 mt-0.5">
-                    بإشراف كابتن باهر مراد · {COACH_PHONE_DISPLAY}
+                    الاشتراك الشهري 300 ج.م · {COACH_PHONE_DISPLAY}
                   </div>
                 </div>
                 <button
@@ -480,6 +649,10 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                         <span>الإثنين والأربعاء والجمعة · 5:00 م</span>
                       </li>
                       <li className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white">ملاكمة</span>
+                        <span>الإثنين والأربعاء والجمعة · 5:00 م</span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">MMA</span>
                         <span>الإثنين والأربعاء والجمعة · 5:00 م</span>
                       </li>
@@ -489,11 +662,34 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
 
                 <div className="flex items-start gap-3">
                   <Wallet className="w-4 h-4 text-[#D4A843] mt-1 shrink-0" />
-                  <div>
-                    <div className="text-xs text-zinc-400">الاشتراك الشهري الموحد</div>
-                    <div className="font-bold text-white font-mono tabular-nums mt-0.5">
-                      {formatCurrencyEGP(DEFAULT_MONTHLY_FEE)} / شهرياً لجميع الألعاب
-                    </div>
+                  <div className="flex-1">
+                    <div className="text-xs text-zinc-400">الاشتراكات الشهرية</div>
+                    <ul className="mt-1.5 space-y-1 text-xs text-zinc-200 font-mono tabular-nums">
+                      <li className="flex items-center justify-between gap-2">
+                        <span className="font-sans font-semibold text-white">كيك بوكسينج</span>
+                        <span className="text-[#D4A843] font-bold">
+                          {formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['كيك بوكسينج'])} / شهرياً
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
+                        <span className="font-sans font-semibold text-white">كونغ فو</span>
+                        <span className="text-[#D4A843] font-bold">
+                          {formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['كونغ فو'])} / شهرياً
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
+                        <span className="font-sans font-semibold text-white">ملاكمة</span>
+                        <span className="text-[#D4A843] font-bold">
+                          {formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES['ملاكمة'])} / شهرياً
+                        </span>
+                      </li>
+                      <li className="flex items-center justify-between gap-2">
+                        <span className="font-sans font-semibold text-white">MMA</span>
+                        <span className="text-[#D4A843] font-bold">
+                          {formatCurrencyEGP(DISCIPLINE_MONTHLY_FEES.MMA)} / شهرياً
+                        </span>
+                      </li>
+                    </ul>
                   </div>
                 </div>
 
@@ -570,8 +766,15 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                     </div>
                     <div>
                       <span className="text-zinc-500">اسم اللاعب:</span>{' '}
-                      <span className="font-bold text-[#111315]">
-                        {submittedReq.athleteName} ({submittedReq.age} سنة)
+                      <span className="font-bold text-[#111315] inline-flex flex-wrap items-center gap-1.5">
+                        <span>
+                          {submittedReq.athleteName} ({submittedReq.age} سنة)
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[11px] font-bold border rounded ${getAgeCategoryMeta(submittedReq.age).badgeCls}`}
+                        >
+                          {getAgeCategory(submittedReq.age)}
+                        </span>
                       </span>
                     </div>
                     <div>
@@ -677,12 +880,21 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                       />
                     </div>
                     <div>
-                      <label
-                        htmlFor="pub-athlete-age"
-                        className="block text-xs font-semibold text-zinc-700 mb-1.5"
-                      >
-                        العمر (سنة) *
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label
+                          htmlFor="pub-athlete-age"
+                          className="block text-xs font-semibold text-zinc-700"
+                        >
+                          العمر (سنة) *
+                        </label>
+                        {reqAge && Number(reqAge) > 0 && (
+                          <span
+                            className={`px-2 py-0.5 text-[11px] font-bold border rounded ${getAgeCategoryMeta(Number(reqAge)).badgeCls}`}
+                          >
+                            {getAgeCategory(Number(reqAge))}
+                          </span>
+                        )}
+                      </div>
                       <input
                         id="pub-athlete-age"
                         type="number"
@@ -694,6 +906,26 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                         className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-zinc-300 rounded-lg focus:outline-none focus:border-[#111315]"
                       />
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-white border border-zinc-200 rounded-lg px-3 py-2">
+                    <span className="font-semibold text-zinc-600 ml-1">الفئات العمرية:</span>
+                    {AGE_CATEGORIES.map((cat) => {
+                      const isCurrent =
+                        Boolean(reqAge) && Number(reqAge) > 0 && getAgeCategory(Number(reqAge)) === cat.label;
+                      return (
+                        <span
+                          key={cat.label}
+                          className={`px-2 py-0.5 rounded border transition-colors ${
+                            isCurrent
+                              ? `${cat.badgeCls} font-bold ring-1 ring-offset-0 ring-[#111315]/20`
+                              : 'bg-zinc-50 text-zinc-500 border-zinc-200'
+                          }`}
+                        >
+                          {cat.label} ({cat.rangeText})
+                        </span>
+                      );
+                    })}
                   </div>
 
                   <div>
@@ -711,13 +943,16 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
                     >
                       {DISCIPLINES.map((d) => (
                         <option key={d} value={d}>
-                          {d} — {SCHEDULE_MAP[d]}
+                          {d} ({formatCurrencyEGP(getDisciplineMonthlyFee(d))} / شهر) — {SCHEDULE_MAP[d]}
                         </option>
                       ))}
                     </select>
                     <div className="text-[11px] text-zinc-500 mt-1.5">
-                      الاشتراك الشهري الموحد: {formatCurrencyEGP(DEFAULT_MONTHLY_FEE)} ·{' '}
-                      {SCHEDULE_MAP[reqDiscipline]}
+                      الاشتراك الشهري لـ {reqDiscipline}:{' '}
+                      <span className="font-bold text-[#111315]">
+                        {formatCurrencyEGP(getDisciplineMonthlyFee(reqDiscipline))}
+                      </span>{' '}
+                      · {SCHEDULE_MAP[reqDiscipline]}
                     </div>
                   </div>
 
@@ -774,10 +1009,9 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
             <div className="text-xs font-semibold text-[#D4A843]">
               أكاديمية البوب · كابتن باهر مراد ({COACH_PHONE_DISPLAY})
             </div>
-            <h2 className="text-2xl font-bold">هل طفلك مشترك بالفعل في الأكاديمية؟</h2>
+            <h2 className="text-2xl font-bold">هل طفلك مشترك بالفعل أو تريد فتح حساب متابعة؟</h2>
             <p className="text-sm text-zinc-300 leading-relaxed">
-              ادخل لبوابة ولي الأمر لمتابعة إشعارات الحضور والانصراف وسداد الاشتراكات، أو سجّل حساب
-              جديد بحساب Google أو ببيانات الدخول المرسلة من كابتن باهر مراد.
+              إذا كنت تدخل لأول مرة اختر «إنشاء حساب جديد» وسجّل بجوجل في خطوتين. وإذا كان لديك حساب أو استلمت يوزر وكلمة مرور من كابتن باهر اختر «تسجيل الدخول».
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0 w-full lg:w-auto">
@@ -786,14 +1020,14 @@ export function LandingView({ onOpenAuth }: LandingViewProps) {
               onClick={() => onOpenAuth('register_parent')}
               className="px-5 py-3 bg-[#D4A843] hover:bg-[#c29634] text-[#111315] font-bold text-xs sm:text-sm rounded-xl transition-colors whitespace-nowrap"
             >
-              تسجيل حساب ولي أمر
+              إنشاء حساب جديد (لأول مرة)
             </button>
             <button
               type="button"
               onClick={() => onOpenAuth('login_parent')}
               className="px-5 py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-xs sm:text-sm rounded-xl border border-zinc-700 transition-colors whitespace-nowrap"
             >
-              دخول ولي الأمر
+              تسجيل الدخول (لدي حساب)
             </button>
             <button
               type="button"
